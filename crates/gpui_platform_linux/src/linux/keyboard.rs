@@ -8,21 +8,20 @@ pub(crate) enum ImeInput {
     UnmarkText,
     DeleteText,
     /// Empties the marked text, and leaves a field without any alone.
-    #[cfg(feature = "x11")]
     ClearMarkedText,
 }
 
 #[cfg(any(feature = "wayland", feature = "x11"))]
 impl ImeInput {
-    /// An empty XIM preedit can arrive after a pointer press has ended the
-    /// composition. The field may have a selection by then, which an empty
-    /// `SetMarkedText` would delete.
-    #[cfg(feature = "x11")]
-    pub(crate) fn from_xim_preedit(text: String) -> Self {
+    /// An empty preedit can arrive while nothing is being composed. XIM sends
+    /// one after a pointer press has ended the composition, and a Wayland
+    /// compositor may send one with every `done`. The field may have a
+    /// selection by then, which an empty `SetMarkedText` would delete.
+    pub(crate) fn from_preedit(text: String, selection: Option<std::ops::Range<usize>>) -> Self {
         if text.is_empty() {
             Self::ClearMarkedText
         } else {
-            Self::SetMarkedText(text, None)
+            Self::SetMarkedText(text, selection)
         }
     }
 
@@ -39,7 +38,6 @@ impl ImeInput {
                     handler.replace_text_in_range(Some(marked), "");
                 }
             }
-            #[cfg(feature = "x11")]
             Self::ClearMarkedText => {
                 if handler.marked_text_range().is_some() {
                     handler.replace_and_mark_text_in_range(None, "", None);
@@ -70,7 +68,7 @@ impl LinuxKeyboardLayout {
     }
 }
 
-#[cfg(all(test, feature = "x11"))]
+#[cfg(all(test, any(feature = "wayland", feature = "x11")))]
 mod tests {
     use super::ImeInput;
     use gpui::{
@@ -215,7 +213,7 @@ mod tests {
         // and then the input method's answer to the reset arrives.
         ImeInput::UnmarkText.dispatch(&mut platform);
         handler.field.borrow_mut().selected = 4..9;
-        ImeInput::from_xim_preedit(String::new()).dispatch(&mut platform);
+        ImeInput::from_preedit(String::new(), None).dispatch(&mut platform);
         let expected = Field {
             text: "kanaABCDE".into(),
             selected: 4..9,
@@ -225,14 +223,29 @@ mod tests {
         assert_eq!(*handler.edits.borrow(), []);
     }
 
+    /// Treeland sends `preedit_string("", 0, 0)` with every `done`, and fcitx5
+    /// causes one each time the cursor rectangle changes.
+    #[gpui::test]
+    fn an_empty_preedit_without_a_composition_keeps_the_selection(cx: &mut TestAppContext) {
+        let field = Field {
+            text: "ABCDE".into(),
+            selected: 1..4,
+            marked: None,
+        };
+        let (mut platform, handler) = handler(cx, field.clone());
+        ImeInput::from_preedit(String::new(), Some(0..0)).dispatch(&mut platform);
+        assert_eq!(*handler.field.borrow(), field);
+        assert_eq!(*handler.edits.borrow(), []);
+    }
+
     /// Fields may report `replace_text_in_range` as an edit of the document,
     /// which cancelling a composition is not.
     #[gpui::test]
     fn clearing_the_preedit_removes_the_marked_text(cx: &mut TestAppContext) {
         let (mut platform, handler) = handler(cx, composing());
-        ImeInput::from_xim_preedit("kan".into()).dispatch(&mut platform);
+        ImeInput::from_preedit("kan".into(), None).dispatch(&mut platform);
         assert_eq!(handler.field.borrow().marked, Some(0..3));
-        ImeInput::from_xim_preedit(String::new()).dispatch(&mut platform);
+        ImeInput::from_preedit(String::new(), None).dispatch(&mut platform);
         let expected = Field {
             text: "ABCDE".into(),
             selected: 0..0,

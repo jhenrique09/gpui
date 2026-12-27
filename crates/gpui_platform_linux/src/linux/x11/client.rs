@@ -1608,7 +1608,7 @@ impl X11Client {
         let (mut ximc, xim_handler) = state.take_xim()?;
         state.composing = !text.is_empty();
         drop(state);
-        window.handle_ime(ImeInput::from_xim_preedit(text));
+        window.handle_ime(ImeInput::from_preedit(text, None));
 
         if let Some(scaled_area) = window.get_ime_area() {
             let ic_attributes = ximc

@@ -2448,7 +2448,7 @@ impl Dispatch<zwp_text_input_v3::ZwpTextInputV3, ()> for WaylandClientStatePtr {
                 cursor_begin,
                 cursor_end,
             } => {
-                state.composing = true;
+                state.composing = text.as_deref().is_some_and(|text| !text.is_empty());
                 state.ime_pre_edit_range = text.as_deref().and_then(|text| {
                     utf8_byte_range_to_utf16_range(text, cursor_begin, cursor_end)
                 });
@@ -2464,7 +2464,7 @@ impl Dispatch<zwp_text_input_v3::ZwpTextInputV3, ()> for WaylandClientStatePtr {
                 if let Some(text) = state.ime_pre_edit.take() {
                     let range = state.ime_pre_edit_range.take();
                     drop(state);
-                    window.handle_ime(ImeInput::SetMarkedText(text, range));
+                    window.handle_ime(ImeInput::from_preedit(text, range));
                     if let Some(area) = window.get_ime_area() {
                         let mut state = client.borrow_mut();
                         set_ime_cursor_rectangle_after_done(
